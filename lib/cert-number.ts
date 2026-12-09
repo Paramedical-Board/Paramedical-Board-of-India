@@ -56,6 +56,35 @@ export function parsePersonName(input: unknown): string | null {
   return s;
 }
 
+/** The Hindi text printed on the registration certificate (all optional; blank = automatic draft). */
+export const HINDI_FIELDS = ["name", "father", "address", "course", "institution"] as const;
+export type HindiField = (typeof HINDI_FIELDS)[number];
+export type HindiText = Partial<Record<HindiField, string>>;
+
+const HINDI_TEXT_MAX = 250;
+/** Letters (any script), marks, digits, spaces and common punctuation. No markup characters. */
+const HINDI_TEXT_RE = /^[\p{L}\p{M}\p{N} .,'()/&:;_-]+$/u;
+
+/**
+ * Validates the Hindi text sent by the admin. Returns the cleaned object (only non-empty fields),
+ * or null when anything is invalid or the input is not an object.
+ */
+export function parseHindiText(input: unknown): HindiText | null {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return null;
+  const src = input as Record<string, unknown>;
+  const out: HindiText = {};
+  for (const key of HINDI_FIELDS) {
+    const raw = src[key];
+    if (raw === undefined || raw === null) continue;
+    if (typeof raw !== "string") return null;
+    const s = raw.trim().replace(/\s+/g, " ");
+    if (s === "") continue;
+    if (s.length > HINDI_TEXT_MAX || !HINDI_TEXT_RE.test(s)) return null;
+    out[key] = s;
+  }
+  return out;
+}
+
 export const regNoFromSuffix = (suffix: string) => `${REG_PREFIX}${suffix}`;
 export const nocNoFromSuffix = (suffix: string) => `${NOC_PREFIX}${suffix}`;
 

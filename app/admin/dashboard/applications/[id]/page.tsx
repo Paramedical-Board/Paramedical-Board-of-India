@@ -5,6 +5,8 @@ import Link from "next/link";
 import Image from "next/image";
 import StatusBadge from "@/components/common/StatusBadge";
 import CertificateIssueCard from "@/components/admin/CertificateIssueCard";
+import NocIssueCard from "@/components/admin/NocIssueCard";
+import type { HindiText } from "@/lib/cert-number";
 
 interface QueryItem {
   id: string;
@@ -50,6 +52,9 @@ interface RegistrationData {
   college_id: string;
   reg_cert_suffix?: string | null;
   reg_cert_issued_at?: string | null;
+  reg_cert_hindi?: HindiText | null;
+  noc_suffix?: string | null;
+  noc_issued_at?: string | null;
   colleges?: {
     college_name: string;
   } | null;
@@ -361,14 +366,38 @@ export default function AdminApplicationDetailPage({
         </div>
       )}
 
-      {/* Registration Certificate & NOC — admin decides which students can download them */}
+      {/* Registration Certificate and NOC are issued separately — admin decides per student, per document */}
       <CertificateIssueCard
         registrationId={registration.id}
         status={registration.status}
         suffix={registration.reg_cert_suffix ?? null}
         issuedAt={registration.reg_cert_issued_at ?? null}
+        hindiSaved={registration.reg_cert_hindi ?? null}
+        english={{
+          name: registration.candidate_name,
+          father: registration.father_name,
+          address: [registration.address, registration.district, registration.state, registration.pincode]
+            .map((p) => (typeof p === "string" ? p.trim() : ""))
+            .filter(Boolean)
+            .join(", "),
+          course: registration.course,
+          institution: registration.colleges?.college_name ?? "",
+        }}
+        onChanged={(suffix, issuedAt, hindi) =>
+          setRegistration((r) =>
+            r
+              ? { ...r, reg_cert_suffix: suffix, reg_cert_issued_at: issuedAt, reg_cert_hindi: hindi ?? r.reg_cert_hindi }
+              : r
+          )
+        }
+      />
+      <NocIssueCard
+        registrationId={registration.id}
+        status={registration.status}
+        suffix={registration.noc_suffix ?? null}
+        issuedAt={registration.noc_issued_at ?? null}
         onChanged={(suffix, issuedAt) =>
-          setRegistration((r) => (r ? { ...r, reg_cert_suffix: suffix, reg_cert_issued_at: issuedAt } : r))
+          setRegistration((r) => (r ? { ...r, noc_suffix: suffix, noc_issued_at: issuedAt } : r))
         }
       />
 

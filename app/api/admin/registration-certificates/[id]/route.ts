@@ -1,18 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
 import { verifyAdminToken, ADMIN_COOKIE_NAME } from "@/lib/auth";
-import { parseCertSuffix } from "@/lib/cert-number";
+import { parseCertSuffix, parseHindiText } from "@/lib/cert-number";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MIGRATION_HINT =
-  "Database migration pending: run migrations/add_registration_certificate_columns.sql in Supabase SQL Editor.";
+  "Database migration pending: run migrations/add_registration_certificate_columns.sql and migrations/add_noc_separate_columns.sql in Supabase SQL Editor.";
 
 function isAdmin(request: NextRequest): boolean {
   const token = request.cookies.get(ADMIN_COOKIE_NAME)?.value;
   return !!token && !!verifyAdminToken(token);
 }
 
-/** Issue (or change the number of) the Registration Certificate + NOC for one student. */
+/** Issue (or change the number / Hindi text of) the Registration Certificate for one student. The NOC is separate. */
 export async function PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   if (!isAdmin(request)) {
     return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
@@ -30,13 +30,27 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     } catch {
       return NextResponse.json({ error: "Invalid request" }, { status: 400 });
     }
+    const input = (body ?? {}) as Record<string, unknown>;
 
-    const suffix = parseCertSuffix((body as Record<string, unknown> | null)?.suffix);
+    const suffix = parseCertSuffix(input.suffix);
     if (!suffix) {
       return NextResponse.json(
         { error: "Enter a number of 1–30 characters using letters, digits and / _ . - only." },
         { status: 400 }
       );
+    }
+
+    // Hindi text is optional: left out = keep what is saved.
+    let hindi: Record<string, string> | undefined;
+    if (input.hindi !== undefined) {
+      const parsed = parseHindiText(input.hindi);
+      if (!parsed) {
+        return NextResponse.json(
+          { error: "Hindi text has an invalid character or is too long (max 250 characters per field)." },
+          { status: 400 }
+        );
+      }
+      hindi = parsed;
     }
 
     const { data: reg, error: fetchError } = await supabaseAdmin
@@ -63,10 +77,10 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     // Keep the original issue date if the number is edited later.
     const issuedAt: string = reg.reg_cert_issued_at ?? new Date().toISOString();
 
-    const { error: updateError } = await supabaseAdmin
-      .from("student_registrations")
-      .update({ reg_cert_suffix: suffix, reg_cert_issued_at: issuedAt })
-      .eq("id", id);
+    const update: Record<string, unknown> = { reg_cert_suffix: suffix, reg_cert_issued_at: issuedAt };
+    if (hindi !== undefined) update.reg_cert_hindi = Object.keys(hindi).length ? hindi : null;
+
+    const { error: updateError } = await supabaseAdmin.from("student_registrations").update(update).eq("id", id);
 
     if (updateError) {
       if (updateError.code === "23505") {
@@ -86,17 +100,18 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
         );
       }
       console.error("Registration certificate update error:", updateError.message);
-      return NextResponse.json({ error: "Failed to save the number" }, { status: 500 });
+      const missing = /reg_cert/i.test(updateError.message);
+      return NextResponse.json({ error: missing ? MIGRATION_HINT : "Failed to save the number" }, { status: 500 });
     }
 
-    return NextResponse.json({ success: true, suffix, issued_at: issuedAt });
+    return NextResponse.json({ success: true, suffix, issued_at: issuedAt, hindi: hindi ?? undefined });
   } catch (err) {
     console.error("Registration certificate PUT error:", err);
     return NextResponse.json({ error: "Something went wrong" }, { status: 500 });
   }
 }
 
-/** Withdraw the certificate + NOC: the student can no longer download them. */
+/** Withdraw the Registration Certificate only: the student can no longer download it. The NOC is not touched. */
 export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   if (!isAdmin(request)) {
     return NextResponse.json({ error: "Not authenticated" }, { status: 401 });

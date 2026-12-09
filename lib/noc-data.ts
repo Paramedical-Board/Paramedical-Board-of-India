@@ -2,8 +2,8 @@ import { supabaseAdmin } from "@/lib/supabase";
 import { nocNoFromSuffix, regNoFromSuffix, istDate } from "@/lib/cert-number";
 
 export interface NocData {
-  serial_no: string; // IPBI/NOC/<same number as the registration certificate>
-  registration_no: string; // IPBI/REG/<number set by admin>
+  serial_no: string; // IPBI/NOC/<number set by the admin for the NOC>
+  registration_no: string; // IPBI/REG/<number> if the registration certificate was issued, else the enrollment no.
   enrollment_no: string;
   candidate_name: string;
   salutation: string; // Mr. / Ms. / Mr./Ms.
@@ -12,7 +12,7 @@ export interface NocData {
   course: string;
   institution_name: string;
   photo_url: string | null;
-  registration_date: string; // YYYY-MM-DD (the day the admin issued the registration number)
+  registration_date: string; // YYYY-MM-DD (registration issue day, or the NOC issue day if none)
   issue_date: string; // YYYY-MM-DD (today, IST)
 }
 
@@ -22,14 +22,14 @@ export interface NocResult {
 }
 
 /**
- * The NOC is generated automatically for a student as soon as the admin has set a
- * registration number for them; it carries the same number with the NOC prefix.
+ * The NOC is issued on its own: a student can get it only after the admin has set a NOC number
+ * for them. It does not depend on the Registration Certificate being issued.
  */
 export async function getNocData(registrationId: string): Promise<NocResult> {
   const { data: reg, error } = await supabaseAdmin
     .from("student_registrations")
     .select(
-      "enrollment_no, candidate_name, father_name, gender, course, photo_url, status, created_at, reg_cert_suffix, reg_cert_issued_at, colleges(college_name)"
+      "enrollment_no, candidate_name, father_name, gender, course, photo_url, status, created_at, reg_cert_suffix, reg_cert_issued_at, noc_suffix, noc_issued_at, colleges(college_name)"
     )
     .eq("id", registrationId)
     .single();
@@ -51,13 +51,15 @@ export async function getNocData(registrationId: string): Promise<NocResult> {
     return { data: null, error: "Enrollment number has not been allotted yet" };
   }
 
-  const suffix = ((reg as any).reg_cert_suffix as string | null)?.trim();
+  const suffix = ((reg as any).noc_suffix as string | null)?.trim();
   if (!suffix) {
     return {
       data: null,
       error: "Your NOC has not been issued yet. Please contact your college or the Board.",
     };
   }
+
+  const regSuffix = ((reg as any).reg_cert_suffix as string | null)?.trim() || null;
 
   const gender = String((reg as any).gender ?? "").trim().toLowerCase();
   const isFemale = gender.startsWith("f");
@@ -68,7 +70,9 @@ export async function getNocData(registrationId: string): Promise<NocResult> {
   return {
     data: {
       serial_no: nocNoFromSuffix(suffix),
-      registration_no: regNoFromSuffix(suffix),
+      // The NOC wording quotes the candidate's registration number. If the Registration Certificate
+      // has not been issued (it is independent of the NOC), the enrollment number is quoted instead.
+      registration_no: regSuffix ? regNoFromSuffix(regSuffix) : enrollmentNo,
       enrollment_no: enrollmentNo,
       candidate_name: reg.candidate_name,
       salutation: isFemale ? "Ms." : isMale ? "Mr." : "Mr./Ms.",
@@ -77,7 +81,9 @@ export async function getNocData(registrationId: string): Promise<NocResult> {
       course: reg.course,
       institution_name: college?.college_name || "—",
       photo_url: reg.photo_url,
-      registration_date: istDate((reg as any).reg_cert_issued_at ?? reg.created_at),
+      registration_date: istDate(
+        (regSuffix ? (reg as any).reg_cert_issued_at : null) ?? (reg as any).noc_issued_at ?? reg.created_at
+      ),
       issue_date: istDate(),
     },
     error: null,

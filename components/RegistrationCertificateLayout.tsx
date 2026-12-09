@@ -143,23 +143,23 @@ export default function RegistrationCertificateLayout({ certificate: c, classNam
               <span className="font-mono">{c.certificate_no}</span>
             </Row>
             <Row hindi pad label="1. नाम">
-              <span className="uppercase">{c.candidate_name}</span>
+              {c.hindi.name}
             </Row>
             <Row hindi pad label="2. पिता/पति का नाम">
-              <span className="uppercase">{c.father_name}</span>
+              {c.hindi.father}
             </Row>
             <Row hindi pad label="3. पता">
-              <span className="uppercase">{c.address}</span>
+              {c.hindi.address}
             </Row>
             <Row hindi label="4. अर्हताएं" />
-            <Row hindi sub label="(अ) पाठ्यक्रम">
-              <span className="uppercase">{c.course}</span>
+            <Row hindi sub pad label="(अ) पाठ्यक्रम">
+              {c.hindi.course}
             </Row>
             <Row hindi sub label="(ब) नामांकन क्रमांक">
               <span className="font-mono">{c.enrollment_no}</span>
             </Row>
             <Row hindi sub label="(स) संस्था का नाम">
-              <span className="uppercase">{c.institution_name}</span>
+              {c.hindi.institution}
             </Row>
             <Row hindi sub label="(द) शैक्षणिक सत्र">
               {c.academic_session || "—"}

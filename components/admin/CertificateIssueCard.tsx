@@ -1,29 +1,63 @@
 "use client";
 
-import React, { useState } from "react";
-import { REG_PREFIX, NOC_PREFIX, parseCertSuffix } from "@/lib/cert-number";
+import React, { useMemo, useState } from "react";
+import { REG_PREFIX, parseCertSuffix, HINDI_FIELDS, type HindiField, type HindiText } from "@/lib/cert-number";
+import { toHindi } from "@/lib/hindi-translit";
+
+type HindiValues = Record<HindiField, string>;
 
 interface Props {
   registrationId: string;
   status: string;
   suffix: string | null;
   issuedAt: string | null;
+  /** Hindi text already saved for this student (null = none yet). */
+  hindiSaved: HindiText | null;
+  /** The English values the Hindi text is drafted from. */
+  english: Record<HindiField, string>;
   /** Called after a successful save (values set) or withdraw (both null) so the page can update itself. */
-  onChanged: (suffix: string | null, issuedAt: string | null) => void;
+  onChanged: (suffix: string | null, issuedAt: string | null, hindi?: HindiText) => void;
 }
 
+const HINDI_LABELS: Record<HindiField, string> = {
+  name: "नाम / Name",
+  father: "पिता/पति का नाम / Father's name",
+  address: "पता / Address",
+  course: "पाठ्यक्रम / Course",
+  institution: "संस्था का नाम / Institution",
+};
+
 /**
- * Admin control: decides whether THIS student can download the Registration Certificate and NOC.
- * The admin types only the part after "IPBI/REG/"; the NOC number follows automatically.
+ * Admin control: decides whether THIS student can download the Registration Certificate.
+ * (The NOC is a separate card and is issued on its own.)
+ * The admin types only the part after "IPBI/REG/", and can correct the Hindi text printed on the certificate.
  */
-export default function CertificateIssueCard({ registrationId, status, suffix, issuedAt, onChanged }: Props) {
+export default function CertificateIssueCard({
+  registrationId,
+  status,
+  suffix,
+  issuedAt,
+  hindiSaved,
+  english,
+  onChanged,
+}: Props) {
+  const initialHindi = useMemo<HindiValues>(() => {
+    const out = {} as HindiValues;
+    for (const k of HINDI_FIELDS) out[k] = hindiSaved?.[k] || toHindi(english[k]);
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hindiSaved, english.name, english.father, english.address, english.course, english.institution]);
+
   const [value, setValue] = useState(suffix ?? "");
+  const [hindi, setHindi] = useState<HindiValues>(initialHindi);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
   const isIssued = !!suffix;
   const isApproved = status === "approved";
   const cleaned = parseCertSuffix(value);
+  const hindiChanged = HINDI_FIELDS.some((k) => hindi[k].trim() !== initialHindi[k].trim());
+  const canSave = !busy && !!cleaned && (cleaned !== suffix || hindiChanged);
 
   const save = async () => {
     setMessage(null);
@@ -36,15 +70,15 @@ export default function CertificateIssueCard({ registrationId, status, suffix, i
       const res = await fetch(`/api/admin/registration-certificates/${registrationId}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ suffix: cleaned }),
+        body: JSON.stringify({ suffix: cleaned, hindi }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setMessage({ type: "err", text: data.error || "Could not save the number." });
+        setMessage({ type: "err", text: data.error || "Could not save." });
         return;
       }
-      setMessage({ type: "ok", text: "Saved. The student can now download the Registration Certificate and NOC." });
-      onChanged(data.suffix ?? cleaned, data.issued_at ?? issuedAt ?? new Date().toISOString());
+      setMessage({ type: "ok", text: "Saved. The student can now download the Registration Certificate." });
+      onChanged(data.suffix ?? cleaned, data.issued_at ?? issuedAt ?? new Date().toISOString(), data.hindi ?? hindi);
     } catch {
       setMessage({ type: "err", text: "Network error. Please try again." });
     } finally {
@@ -53,7 +87,7 @@ export default function CertificateIssueCard({ registrationId, status, suffix, i
   };
 
   const revoke = async () => {
-    if (!confirm("Withdraw the Registration Certificate and NOC for this student? They will no longer be able to download them.")) {
+    if (!confirm("Withdraw the Registration Certificate for this student? They will no longer be able to download it. (The NOC is not affected.)")) {
       return;
     }
     setMessage(null);
@@ -66,7 +100,7 @@ export default function CertificateIssueCard({ registrationId, status, suffix, i
         return;
       }
       setValue("");
-      setMessage({ type: "ok", text: "Withdrawn. The student can no longer download them." });
+      setMessage({ type: "ok", text: "Withdrawn. The student can no longer download the Registration Certificate." });
       onChanged(null, null);
     } catch {
       setMessage({ type: "err", text: "Network error. Please try again." });
@@ -79,7 +113,7 @@ export default function CertificateIssueCard({ registrationId, status, suffix, i
     <div className="mb-6 bg-white border border-slate-200 rounded-xl shadow-2xs overflow-hidden">
       <div className="px-5 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-3 flex-wrap">
         <h2 className="text-xs font-black uppercase tracking-wider text-[#143E66]">
-          Registration Certificate &amp; NOC / पंजीयन प्रमाण-पत्र एवं NOC
+          Registration Certificate / पंजीयन प्रमाण-पत्र
         </h2>
         <span
           className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border ${
@@ -100,8 +134,9 @@ export default function CertificateIssueCard({ registrationId, status, suffix, i
         ) : (
           <>
             <p className="text-xs text-slate-500">
-              The student can download the Registration Certificate and NOC <strong>only after</strong> you set a
-              number here. Type just the part after <span className="font-mono">{REG_PREFIX}</span>.
+              The student can download the Registration Certificate <strong>only after</strong> you set a number
+              here. Type just the part after <span className="font-mono">{REG_PREFIX}</span>. The NOC is issued
+              separately below.
             </p>
 
             <div className="flex flex-col sm:flex-row gap-2 sm:items-center">
@@ -124,10 +159,10 @@ export default function CertificateIssueCard({ registrationId, status, suffix, i
                 <button
                   type="button"
                   onClick={save}
-                  disabled={busy || !cleaned || cleaned === suffix}
+                  disabled={!canSave}
                   className="px-4 py-2 bg-[#143E66] hover:bg-[#0a233a] text-white text-xs font-bold uppercase tracking-wider rounded-lg shadow-sm transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                 >
-                  {isIssued ? "Update Number" : "Issue to Student"}
+                  {isIssued ? "Save Changes" : "Issue to Student"}
                 </button>
                 {isIssued && (
                   <button
@@ -147,9 +182,6 @@ export default function CertificateIssueCard({ registrationId, status, suffix, i
                 <div>
                   Certificate No.: <span className="font-mono font-bold text-slate-800">{REG_PREFIX}{cleaned ?? suffix}</span>
                 </div>
-                <div>
-                  NOC No. (automatic): <span className="font-mono font-bold text-slate-800">{NOC_PREFIX}{cleaned ?? suffix}</span>
-                </div>
                 {isIssued && issuedAt && (
                   <div>
                     Issued on:{" "}
@@ -160,6 +192,32 @@ export default function CertificateIssueCard({ registrationId, status, suffix, i
                 )}
               </div>
             )}
+
+            <details className="border border-slate-200 rounded-lg" open={!hindiSaved}>
+              <summary className="cursor-pointer select-none px-3 py-2 text-xs font-bold text-[#143E66] bg-slate-50 rounded-lg">
+                Hindi text on the certificate / प्रमाण-पत्र का हिन्दी पाठ
+              </summary>
+              <div className="p-3 space-y-2">
+                <p className="text-[11px] text-slate-500">
+                  Auto-suggested from the English details. Please check the spelling and correct it before
+                  saving. This is what prints in the Hindi half of the certificate.
+                </p>
+                {HINDI_FIELDS.map((k) => (
+                  <label key={k} className="block">
+                    <span className="block text-[11px] font-semibold text-slate-600 mb-0.5">{HINDI_LABELS[k]}</span>
+                    <input
+                      type="text"
+                      lang="hi"
+                      value={hindi[k]}
+                      onChange={(e) => setHindi((h) => ({ ...h, [k]: e.target.value }))}
+                      maxLength={250}
+                      className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-[#143E66]"
+                    />
+                    <span className="block text-[10px] text-slate-400 mt-0.5 truncate">{english[k] || "—"}</span>
+                  </label>
+                ))}
+              </div>
+            </details>
           </>
         )}
 

@@ -211,6 +211,7 @@ export default function ResultMarksForm({
 
     try {
       const payload = {
+        year: yearNumber,
         marks: resultData.subjects.map((s) => {
           const val = formValues[s.subject_id];
           return {

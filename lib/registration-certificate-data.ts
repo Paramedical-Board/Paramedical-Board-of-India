@@ -1,5 +1,6 @@
 import { supabaseAdmin } from "@/lib/supabase";
-import { regNoFromSuffix, istDate } from "@/lib/cert-number";
+import { regNoFromSuffix, istDate, parseHindiText, type HindiText } from "@/lib/cert-number";
+import { toHindi } from "@/lib/hindi-translit";
 
 /** Number of years a registration certificate stays valid from the registration date. */
 export const REGISTRATION_VALIDITY_YEARS = 5;
@@ -17,6 +18,8 @@ export interface RegistrationCertificateData {
   photo_url: string | null;
   registration_date: string; // YYYY-MM-DD (the day the admin issued the number)
   valid_upto: string; // YYYY-MM-DD
+  /** Devanagari text for the Hindi half of the certificate (admin-corrected, else automatic draft). */
+  hindi: Required<HindiText>;
 }
 
 export interface RegistrationCertificateResult {
@@ -38,7 +41,7 @@ export async function getRegistrationCertificateData(
   const { data: reg, error } = await supabaseAdmin
     .from("student_registrations")
     .select(
-      "enrollment_no, candidate_name, father_name, dob, course, photo_url, status, address, district, state, pincode, academic_session, created_at, reg_cert_suffix, reg_cert_issued_at, colleges(college_name)"
+      "enrollment_no, candidate_name, father_name, dob, course, photo_url, status, address, district, state, pincode, academic_session, created_at, reg_cert_suffix, reg_cert_issued_at, reg_cert_hindi, colleges(college_name)"
     )
     .eq("id", registrationId)
     .single();
@@ -80,6 +83,17 @@ export async function getRegistrationCertificateData(
     .join(", ");
 
   const registrationDate = istDate((reg as any).reg_cert_issued_at ?? reg.created_at);
+  const institutionName = college?.college_name || "—";
+
+  // Hindi text the admin saved; anything left blank falls back to the automatic draft.
+  const saved = parseHindiText((reg as any).reg_cert_hindi) ?? {};
+  const hindi: Required<HindiText> = {
+    name: saved.name || toHindi(reg.candidate_name),
+    father: saved.father || toHindi(reg.father_name),
+    address: saved.address || toHindi(address) || "—",
+    course: saved.course || toHindi(reg.course),
+    institution: saved.institution || (institutionName === "—" ? "—" : toHindi(institutionName)),
+  };
 
   return {
     data: {
@@ -90,11 +104,12 @@ export async function getRegistrationCertificateData(
       address: address || "—",
       dob: reg.dob,
       course: reg.course,
-      institution_name: college?.college_name || "—",
+      institution_name: institutionName,
       academic_session: reg.academic_session,
       photo_url: reg.photo_url,
       registration_date: registrationDate,
       valid_upto: addYears(registrationDate, REGISTRATION_VALIDITY_YEARS),
+      hindi,
     },
     error: null,
   };
